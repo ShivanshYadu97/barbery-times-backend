@@ -1,9 +1,12 @@
 package com.barbery_backend.controller;
 
 import com.barbery_backend.dto.JoinQueueRequest;
+import com.barbery_backend.dto.DelayResponse;
 import com.barbery_backend.dto.QueueResponse;
 import com.barbery_backend.entity.CurrentQueue;
 import com.barbery_backend.service.JoinQueueService;
+import com.barbery_backend.service.DelayService;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -15,9 +18,14 @@ import java.util.List;
 public class JoinQueueController {
 
     private final JoinQueueService joinQueueService;
+    private final DelayService delayService;
 
-    public JoinQueueController(JoinQueueService joinQueueService) {
+    public JoinQueueController(
+            JoinQueueService joinQueueService,
+            DelayService delayService
+    ) {
         this.joinQueueService = joinQueueService;
+        this.delayService = delayService;
     }
 
 
@@ -51,6 +59,29 @@ public class JoinQueueController {
                 joinQueueService.getQueueByShopAndBarber(shopId, barberId);
 
         return ResponseEntity.ok(queue);
+    }
+
+    @GetMapping("/shop/{shopId}/barber/{barberId}/delay")
+    public ResponseEntity<DelayResponse> getDelayByShopAndBarber(
+            @PathVariable Long shopId,
+            @PathVariable Long barberId
+    ) {
+        return ResponseEntity.ok(
+                delayService.getDelayByShopAndBarber(shopId, barberId)
+        );
+    }
+
+
+    // ==========================================
+    // Opens SSE connection or Opened connection for browser
+    // ==========================================
+
+    @GetMapping(value = "/delay/events", produces = "text/event-stream")
+    public SseEmitter subscribeToDelayUpdates(
+            @RequestParam Long shopId,
+            @RequestParam Long barberId
+    ) {
+        return delayService.subscribeToDelayUpdates(shopId, barberId);
     }
 
 

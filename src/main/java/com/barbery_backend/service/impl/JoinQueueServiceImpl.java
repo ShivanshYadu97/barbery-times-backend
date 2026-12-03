@@ -351,6 +351,7 @@ public class JoinQueueServiceImpl implements JoinQueueService {
     // ==========================================
 
     @Override
+    @Transactional
     public CurrentQueue startService(Long queueId) {
 
         // 1. Queue entry find karo
@@ -382,7 +383,18 @@ public class JoinQueueServiceImpl implements JoinQueueService {
         );
 
         // 5. Updated queue database mein save karo
-        return currentQueueRepository.save(queue);
+        CurrentQueue savedQueue = currentQueueRepository.save(queue);
+
+        // 6. Turn off an active delay for this customer, if a row exists.
+        if (queue.getBarber() != null) {
+            delayService.markDelayOffForCustomer(
+                    queue.getCustomer().getId(),
+                    queue.getBarber().getId(),
+                    queue.getShop().getId()
+            );
+        }
+
+        return savedQueue;
     }
 
 
@@ -431,10 +443,17 @@ public class JoinQueueServiceImpl implements JoinQueueService {
 
         processedRepository.save(processed);
 
-        // 2. Remove current customer
+        // 2. Clear the Delay foreign-key reference before deleting the queue row.
+        delayRepository.findByCurrentQueueId(queue.getId())
+                .ifPresent(delay -> {
+                    delay.setCurrentQueue(null);
+                    delayRepository.saveAndFlush(delay);
+                });
+
+        // 3. Remove current customer
         currentQueueRepository.delete(queue);
 
-        // 3. Get remaining customers of same barber
+        // 4. Get remaining customers of same barber
         List<CurrentQueue> remainingQueue =
                 currentQueueRepository
                         .findByShopIdAndBarberIdOrderByQueuePositionAsc(
@@ -442,7 +461,7 @@ public class JoinQueueServiceImpl implements JoinQueueService {
                                 queue.getBarber().getId()
                         );
 
-        // 4. Recalculate position + estimated start time
+        // 5. Recalculate position + estimated start time
         int position = 1;
 
         LocalDateTime nextStartTime =
@@ -465,7 +484,7 @@ public class JoinQueueServiceImpl implements JoinQueueService {
                     );
         }
 
-        // 5. Save updated queue
+        // 6. Save updated queue
         currentQueueRepository.saveAll(remainingQueue);
     }
 
