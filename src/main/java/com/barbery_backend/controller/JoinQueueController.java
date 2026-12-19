@@ -3,6 +3,8 @@ package com.barbery_backend.controller;
 import com.barbery_backend.dto.JoinQueueRequest;
 import com.barbery_backend.dto.DelayResponse;
 import com.barbery_backend.dto.QueueResponse;
+import com.barbery_backend.dto.EstimatedWaitTimeResponse;
+import com.barbery_backend.service.EstimatedWaitTimeService;
 import com.barbery_backend.entity.CurrentQueue;
 import com.barbery_backend.service.JoinQueueService;
 import com.barbery_backend.service.DelayService;
@@ -19,13 +21,16 @@ public class JoinQueueController {
 
     private final JoinQueueService joinQueueService;
     private final DelayService delayService;
+    private final EstimatedWaitTimeService estimatedWaitTimeService;
 
     public JoinQueueController(
             JoinQueueService joinQueueService,
-            DelayService delayService
+            DelayService delayService,
+            EstimatedWaitTimeService estimatedWaitTimeService
     ) {
         this.joinQueueService = joinQueueService;
         this.delayService = delayService;
+        this.estimatedWaitTimeService = estimatedWaitTimeService;
     }
 
 
@@ -97,6 +102,26 @@ public class JoinQueueController {
                 );
 
         return ResponseEntity.ok(queue);
+    }
+
+    @GetMapping("/estimated-wait-time")
+    public ResponseEntity<EstimatedWaitTimeResponse> getEstimatedWaitTime(
+            @RequestParam Long shopId,
+            @RequestParam Long barberId,
+            @RequestParam Long customerId
+    ) {
+        return ResponseEntity.ok(
+                joinQueueService.getEstimatedWaitTime(shopId, barberId, customerId)
+        );
+    }
+
+    @GetMapping(value = "/estimated-wait-time/events", produces = "text/event-stream")
+    public SseEmitter subscribeToEstimatedWaitTime(
+            @RequestParam Long shopId,
+            @RequestParam Long barberId,
+            @RequestParam Long customerId
+    ) {
+        return estimatedWaitTimeService.subscribe(shopId, barberId, customerId);
     }
 
 

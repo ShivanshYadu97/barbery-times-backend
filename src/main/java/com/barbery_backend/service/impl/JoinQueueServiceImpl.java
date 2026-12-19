@@ -2,6 +2,7 @@ package com.barbery_backend.service.impl;
 
 import com.barbery_backend.dto.JoinQueueRequest;
 import com.barbery_backend.dto.QueueResponse;
+import com.barbery_backend.dto.EstimatedWaitTimeResponse;
 import com.barbery_backend.entity.*;
 import com.barbery_backend.enums.EntryType;
 import com.barbery_backend.enums.QueueStatus;
@@ -12,6 +13,7 @@ import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.time.Duration;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -19,6 +21,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.function.Function;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class JoinQueueServiceImpl implements JoinQueueService {
@@ -57,6 +61,7 @@ public class JoinQueueServiceImpl implements JoinQueueService {
 // ==========================================
 
     @Override
+    @Transactional
     public CurrentQueue joinQueue(JoinQueueRequest request) {
 
         // Validate entry type
@@ -345,6 +350,63 @@ public class JoinQueueServiceImpl implements JoinQueueService {
                 .build();
     }
 
+    @Override
+    @Transactional
+    public EstimatedWaitTimeResponse getEstimatedWaitTime(
+            Long shopId,
+            Long barberId,
+            Long customerId
+    ) {
+        List<CurrentQueue> queue = currentQueueRepository
+                .findByShopIdAndBarberIdOrderByQueuePositionAsc(shopId, barberId);
+
+        LocalDateTime calculatedAt = LocalDateTime.now();
+        long waitSeconds = 0;
+        CurrentQueue targetCustomer = null;
+
+        for (CurrentQueue entry : queue) {
+            if (entry.getCustomer().getId().equals(customerId)) {
+                targetCustomer = entry;
+                break;
+            }
+
+            if (entry.getStatus() == QueueStatus.IN_SERVICE
+                    && entry.getServiceStartedAt() != null) {
+                long plannedSeconds = entry.getTotalDurationMinutes() * 60L;
+                long elapsedSeconds = Math.max(
+                        0,
+                        Duration.between(entry.getServiceStartedAt(), calculatedAt).getSeconds()
+                );
+                waitSeconds += Math.max(0, plannedSeconds - elapsedSeconds);
+            } else {
+                waitSeconds += entry.getTotalDurationMinutes() * 60L;
+            }
+        }
+
+        if (targetCustomer == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Customer is not in this shop and barber's queue"
+            );
+        }
+
+        // A customer already in service has already reached their estimated start time.
+        if (targetCustomer.getStatus() == QueueStatus.IN_SERVICE) {
+            waitSeconds = 0;
+        }
+
+        LocalDateTime estimatedStartTime = calculatedAt.plusSeconds(waitSeconds);
+        return new EstimatedWaitTimeResponse(
+                shopId,
+                barberId,
+                customerId,
+                targetCustomer.getQueuePosition(),
+                calculatedAt,
+                estimatedStartTime,
+                waitSeconds
+        );
+    }
+
 
     // ==========================================
     // START SERVICE AT BARBER SIDE
@@ -405,6 +467,7 @@ public class JoinQueueServiceImpl implements JoinQueueService {
 
 
     @Override
+    @Transactional
     public void stopService(Long queueId) {
 
         CurrentQueue queue = currentQueueRepository
