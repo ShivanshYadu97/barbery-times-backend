@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.time.LocalDateTime;
+
 @Entity
 @Table(name = "barbers")
 @Getter
@@ -31,6 +33,9 @@ public class Barber {
 
     @Column(nullable = false)
     private boolean shiftActive = false;
+
+    @Column
+    private LocalDateTime shiftStartedAt;
 
     @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY, optional = false)

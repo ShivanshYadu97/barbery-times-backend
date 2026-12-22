@@ -23,6 +23,8 @@ import java.util.Map;
 import java.util.function.Function;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class JoinQueueServiceImpl implements JoinQueueService {
@@ -549,6 +551,11 @@ public class JoinQueueServiceImpl implements JoinQueueService {
 
         // 6. Save updated queue
         currentQueueRepository.saveAll(remainingQueue);
+
+        // 7. Arm the Delay row for the newly promoted queue head.
+        if (!remainingQueue.isEmpty()) {
+            armDelayForQueueHead(remainingQueue.get(0));
+        }
     }
 
 
@@ -569,6 +576,7 @@ public class JoinQueueServiceImpl implements JoinQueueService {
             );
         }
 
+        boolean removedQueueHead = queue.getQueuePosition() == 1;
         LocalDateTime processedAt = LocalDateTime.now();
 
         // Save customer details in Processed table
@@ -610,12 +618,61 @@ public class JoinQueueServiceImpl implements JoinQueueService {
                 );
 
         int position = 1;
+        LocalDateTime nextStartTime = LocalDateTime.now();
 
         for (CurrentQueue remaining : remainingQueue) {
             remaining.setQueuePosition(position++);
+            remaining.setEstimatedStartTime(nextStartTime);
+            nextStartTime = nextStartTime.plusMinutes(
+                    remaining.getTotalDurationMinutes()
+            );
         }
 
         currentQueueRepository.saveAll(remainingQueue);
+
+        // Only the queue head owns the barber's Delay state.
+        if (removedQueueHead && queue.getBarber() != null) {
+            if (!remainingQueue.isEmpty()) {
+                armDelayForQueueHead(remainingQueue.get(0));
+            } else {
+                delayService.markDelayOffForCustomer(
+                        queue.getCustomer().getId(),
+                        queue.getBarber().getId(),
+                        queue.getShop().getId()
+                );
+            }
+        }
+    }
+
+    private void armDelayForQueueHead(CurrentQueue newHead) {
+        if (newHead.getStatus() != QueueStatus.WAITING
+                || newHead.getServiceStartedAt() != null
+                || newHead.getBarber() == null) {
+            return;
+        }
+
+        delayService.saveOrUpdateDelay(
+                newHead.getShop(),
+                newHead.getBarber(),
+                newHead.getCustomer(),
+                newHead,
+                newHead.getEstimatedStartTime()
+        );
+
+        // The scheduled check must see the committed queue and Delay row.
+        TransactionSynchronizationManager.registerSynchronization(
+                new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        delayService.delayStarter(
+                                newHead.getCustomer().getId(),
+                                newHead.getBarber().getId(),
+                                newHead.getShop().getId(),
+                                newHead.getEstimatedStartTime()
+                        );
+                    }
+                }
+        );
     }
 
 

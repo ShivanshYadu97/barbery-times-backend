@@ -2,11 +2,16 @@ package com.barbery_backend.service.impl;
 
 import com.barbery_backend.entity.Barber;
 import com.barbery_backend.entity.Shop;
+import com.barbery_backend.entity.ProcessedStatus;
+import com.barbery_backend.dto.BarberStatusResponse;
 import com.barbery_backend.repository.BarberRepository;
+import com.barbery_backend.repository.ProcessedRepository;
 import com.barbery_backend.repository.ShopRepository;
 import com.barbery_backend.service.BarberService;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Service
@@ -14,13 +19,16 @@ public class BarberServiceImpl implements BarberService {
 
     private final BarberRepository barberRepository;
     private final ShopRepository shopRepository;
+    private final ProcessedRepository processedRepository;
 
     public BarberServiceImpl(
             BarberRepository barberRepository,
-            ShopRepository shopRepository
+            ShopRepository shopRepository,
+            ProcessedRepository processedRepository
     ) {
         this.barberRepository = barberRepository;
         this.shopRepository = shopRepository;
+        this.processedRepository = processedRepository;
     }
 
 
@@ -45,6 +53,35 @@ public class BarberServiceImpl implements BarberService {
     public List<Barber> getBarbersByShop(Long shopId) {
 
         return barberRepository.findByShopId(shopId);
+    }
+
+
+    @Override
+    public List<BarberStatusResponse> getBarberStatusByShop(Long shopId) {
+
+        LocalDate today = LocalDate.now();
+        LocalDateTime startOfDay = today.atStartOfDay();
+        LocalDateTime startOfNextDay = today.plusDays(1).atStartOfDay();
+
+        return barberRepository.findByShopId(shopId).stream()
+                .map(barber -> new BarberStatusResponse(
+                        barber.getId(),
+                        barber.getName(),
+                        barber.getEmail(),
+                        barber.getPhone(),
+                        barber.isActive(),
+                        barber.isShiftActive(),
+                        barber.getShiftStartedAt(),
+                        processedRepository
+                                .countByBarberIdAndStatusAndServiceCompletedAtGreaterThanEqualAndServiceCompletedAtLessThan(
+                                        barber.getId(),
+                                        ProcessedStatus.COMPLETED,
+                                        startOfDay,
+                                        startOfNextDay
+                                ),
+                        barber.isShiftActive() ? "On-Shift" : "Off-Shift"
+                ))
+                .toList();
     }
 
 
@@ -78,6 +115,7 @@ public class BarberServiceImpl implements BarberService {
         // shift must also be OFF.
         if (!barberDetails.isActive()) {
             existingBarber.setShiftActive(false);
+            existingBarber.setShiftStartedAt(null);
         }
 
         return barberRepository.save(existingBarber);
@@ -97,6 +135,7 @@ public class BarberServiceImpl implements BarberService {
 
         // Inactive barber cannot remain on shift
         barber.setShiftActive(false);
+        barber.setShiftStartedAt(null);
 
         barberRepository.save(barber);
     }
@@ -125,6 +164,12 @@ public class BarberServiceImpl implements BarberService {
             throw new RuntimeException(
                     "Shop is closed"
             );
+        }
+
+        if (shiftActive && !barber.isShiftActive()) {
+            barber.setShiftStartedAt(LocalDateTime.now());
+        } else if (!shiftActive) {
+            barber.setShiftStartedAt(null);
         }
 
         barber.setShiftActive(shiftActive);

@@ -1,6 +1,7 @@
 package com.barbery_backend.controller;
 
 import com.barbery_backend.dto.BarberCreateRequest;
+import com.barbery_backend.dto.BarberStatusResponse;
 import com.barbery_backend.dto.BarberUpdateRequest;
 import com.barbery_backend.entity.Barber;
 import com.barbery_backend.service.BarberService;
@@ -47,6 +48,18 @@ public class BarberController {
 
         return ResponseEntity.ok(
                 barberService.getBarbersByShop(shopId)
+        );
+    }
+
+
+    // Get barber shift and today's completed-service status for admin dashboard
+    @GetMapping("/shop/{shopId}/status")
+    public ResponseEntity<List<BarberStatusResponse>> getBarberStatusByShop(
+            @PathVariable Long shopId
+    ) {
+
+        return ResponseEntity.ok(
+                barberService.getBarberStatusByShop(shopId)
         );
     }
 

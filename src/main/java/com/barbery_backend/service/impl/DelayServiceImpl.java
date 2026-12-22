@@ -151,6 +151,11 @@ public class DelayServiceImpl implements DelayService {
             delay.setEstimatedStartTime(estimatedStartTime);
         }
 
+        // A reused shop/barber Delay row must not carry the previous head's state.
+        delay.setDelayStatus("OFF");
+        delay.setTriggerStartTime(null);
+        delay.setTriggerEndTime(null);
+
         return delayRepository.save(delay);
     }
 
